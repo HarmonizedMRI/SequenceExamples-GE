@@ -40,7 +40,7 @@ warning('OFF', 'mr:restoreShape'); % restore shape is not compatible with spiral
     'SliceThickness',sliceThickness,'apodization',0.5,'timeBwProduct',4,'system',sys);
 gzReph = mr.makeTrapezoid('z',sys,'Area',-gz.area/2,'system',sys);
 
-% define k-space parameters
+% define k-space parameters and spiral gradients (unrotated)
 res=fov/mtx;        % [m]
 Gmax=0.030;         % [T/m]
 Smax=120;           % [T/(m*s)]
@@ -49,12 +49,15 @@ dt=1/(2*BW);        % [s]
 [k,g,s,time,r,theta]=vds(Smax*1e2,Gmax*1e2,dt,Nint,[fov*1e2,0],1/(2*res*1e2));
 nRaiseTime=ceil(Gmax/Smax/sys.gradRasterTime);
 gSpiral=[g,linspace(g(end),0,nRaiseTime)]/1e2*sys.gamma;
-[kx, ky] = toppe.utils.g2k(1e2/sys.gamma*[real(gSpiral(:)) imag(gSpiral(:))], Nint);
+% [kx, ky] = toppe.utils.g2k(1e2/sys.gamma*[real(gSpiral(:)) imag(gSpiral(:))], Nint);
 figure, plot(real(gSpiral)); hold on, plot(imag(gSpiral));
 clear gradSpiral;
 gradSpiral(1,:)=real(gSpiral);
 gradSpiral(2,:)=imag(gSpiral);
 nSpiral=size(gradSpiral,2);
+
+gx = mr.makeArbitraryGrad('x',0.99*gradSpiral(1,:), 'Delay', dtDelay, 'system', sys, 'first', 0, 'last', 0);
+gy = mr.makeArbitraryGrad('y',0.99*gradSpiral(2,:), 'Delay', dtDelay, 'system', sys, 'first', 0, 'last', 0);
 
 nADC=floor(sys.gradRasterTime/sys.adcRasterTime*nSpiral/sys.adcSamplesDivisor)*sys.adcSamplesDivisor;
 tADC=sys.adcRasterTime*nADC;
@@ -77,18 +80,23 @@ for iint=1:Nint
     % seq.addBlock(rf_fs,gz_fs, mr.makeLabel('SET', 'TRID', 1)); % fat-sat      % adding the TRID label needed by the GE interpreter
     seq.addBlock(rf, gz,mr.makeLabel('SET', 'TRID', 1));
     seq.addBlock(gzReph);
-    irot=(iint-1)*2*pi/Nint; 
-    igx=+cos(irot)*gradSpiral(1,:)+sin(irot)*gradSpiral(2,:);
-    igy=-sin(irot)*gradSpiral(1,:)+cos(irot)*gradSpiral(2,:);
+    phi = (iint-1)*2*pi/Nint; 
+    phi = angle(exp(1i*phi));  % wrap to [-pi, pi]
+    rot = mr.makeRotation([0 0 1], phi);  % Pulseq rotation event
+    seq.addBlock(gx,gy,adc,rot);
+
+    % plot rotated gradients
+    igx=+cos(phi)*gradSpiral(1,:)+sin(phi)*gradSpiral(2,:);
+    igy=-sin(phi)*gradSpiral(1,:)+cos(phi)*gradSpiral(2,:);
     % figure(100); plot(igx,'-k'); hold on, plot(igy,'-b');
     figure(101); plot(cumsum(igx),cumsum(igy)); hold on,
-    gx=mr.makeArbitraryGrad('x',0.99*igx,'Delay',dtDelay,'system',sys, 'first', 0, 'last', 0);
-    gy=mr.makeArbitraryGrad('y',0.99*igy,'Delay',dtDelay,'system',sys, 'first', 0, 'last', 0);
-    seq.addBlock(gx,gy,adc);
+    %gx=mr.makeArbitraryGrad('x',0.99*igx,'Delay',dtDelay,'system',sys, 'first', 0, 'last', 0);
+    %gy=mr.makeArbitraryGrad('y',0.99*igy,'Delay',dtDelay,'system',sys, 'first', 0, 'last', 0);
 
     % Spoil, and extend TR to allow T1 relaxation
     % Avoid pure delay block here so that the gradient heating check on interpreter is accurate
-    seq.addBlock(gz_spoil, mr.makeDelay(2)); 
+    %seq.addBlock(gz_spoil, mr.makeDelay(2)); 
+    seq.addBlock(gz_spoil);
 end
 
 % check whether the timing of the sequence is correct
@@ -110,7 +118,7 @@ seq.setDefinition('Name', 'spiral');
 seq.write('spiral.seq');   % Output sequence for scanner
 
 % the sequence is ready, so let's see what we got 
-seq.plot();             % Plot sequence waveforms
+seq.paperPlot('blockRange', [1 12]);             % Plot sequence waveforms
 
 return
 
