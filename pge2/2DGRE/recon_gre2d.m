@@ -44,9 +44,10 @@ d2 = permute(d2(:, :, end/2-nx2:end/2+nx2-1), [1 3 2]);   % [nx2 nx2 nc]
 [~, im2] = ift3(d2, 'type', '2d');
 
 % flip dimensions to match image displayed on console for matching 2D SPGR sequence
+im1 = flipdim(im1, 1);
 im1 = flipdim(im1, 2);
-im2 = flipdim(im2, 2);
 im2 = flipdim(im2, 1);
+im2 = flipdim(im2, 2);
 
 subplot(121); im(im1); title('echo 1 (192x192, dwell = 20us)');
 subplot(122); im(im2); title('echo 2 (48x192, dwell = 40us)');
